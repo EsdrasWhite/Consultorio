@@ -1,6 +1,6 @@
 // Service worker: deixa o app funcionando sem internet.
 // Ao publicar uma versão nova do index.html, aumente o número abaixo.
-const VERSAO = 'consultorio-v2';
+const VERSAO = 'consultorio-v3';
 const ARQUIVOS = ['./', './index.html', './manifest.webmanifest',
   './icons/icon-192.png', './icons/icon-512.png', './icons/apple-touch-icon.png', './icons/maskable-512.png'];
 

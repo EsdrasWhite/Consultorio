@@ -190,9 +190,21 @@ const ML=['Muito mal','Mal','Neutro','Bem','Muito bem'];
 const MM=['M8 17.5q4-3.5 8 0','M8.5 17q3.5-2.2 7 0','M8.5 16h7','M8 14.5q4 3.5 8 0','M7.5 14q4.5 5 9 0'];
 const face=l=>`<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="11" fill="${MC[l-1]}"/>${l===1?'<path d="M7 8.5l3 1.2M17 8.5l-3 1.2" stroke="#14141a" stroke-width="1.4" stroke-linecap="round"/>':''}<circle cx="8.7" cy="10.6" r="1.25" fill="#14141a"/><circle cx="15.3" cy="10.6" r="1.25" fill="#14141a"/><path d="${MM[l-1]}" fill="none" stroke="#14141a" stroke-width="1.5" stroke-linecap="round"/></svg>`;
 
-let S={cfg:{nome:'',valor:150,dur:50,pin:null},pac:[],ses:[],bk:null};
-try{const r=JSON.parse(localStorage.getItem(K));if(r&&Array.isArray(r.pac)){S=Object.assign(S,r);S.cfg=Object.assign({nome:'',valor:150,dur:50,pin:null},r.cfg||{})}}catch(e){}
-const save=()=>{try{localStorage.setItem(K,JSON.stringify(S))}catch(e){toast('Não foi possível salvar neste navegador')}};
+let S={cfg:{nome:'',valor:150,dur:50,pin:null},pac:[],ses:[],bk:null,del:{}};
+try{const r=JSON.parse(localStorage.getItem(K));if(r&&Array.isArray(r.pac)){S=Object.assign(S,r);S.cfg=Object.assign({nome:'',valor:150,dur:50,pin:null},r.cfg||{});S.del=r.del||{}}}catch(e){}
+// Cada registro guarda "u" (quando mudou por último) e cada exclusão fica em S.del.
+// É isso que permite juntar as mudanças do celular e do computador sem perder nada.
+let snap=new Map(),cfgS='';
+const rj=r=>JSON.stringify(Object.assign({},r,{u:0}));
+const cj=()=>JSON.stringify([S.cfg.nome,S.cfg.valor,S.cfg.dur]);
+const snapAll=()=>{snap=new Map();[...S.pac,...S.ses].forEach(r=>snap.set(r.id,rj(r)));cfgS=cj()};
+const stamp=()=>{const now=Date.now(),seen=new Set();S.del=S.del||{};
+ [...S.pac,...S.ses].forEach(r=>{seen.add(r.id);if(!r.u||snap.get(r.id)!==rj(r))r.u=now});
+ snap.forEach((_,id)=>{if(!seen.has(id))S.del[id]=now});
+ if(cj()!==cfgS)S.cfg.u=now;snapAll()};
+snapAll();
+const persist=()=>{try{localStorage.setItem(K,JSON.stringify(S))}catch(e){toast('Não foi possível salvar neste navegador')}};
+const save=()=>{stamp();persist();queueSync()};
 const toast=m=>{const t=$('#toast');t.textContent=m;t.classList.add('on');clearTimeout(t._h);t._h=setTimeout(()=>t.classList.remove('on'),2200)};
 const pac=id=>S.pac.find(p=>p.id===id);
 const pname=id=>(pac(id)||{nome:'Paciente removido'}).nome;
@@ -230,7 +242,7 @@ function rHome(){
  <h1>${sd}, <b>${esc(nome||'bem-vindo')}</b></h1><p class="sub" style="font-size:19px;color:var(--ink);margin-top:4px">Como está sua agenda ${per==='hoje'?'hoje':per==='semana'?'nesta semana':'neste mês'}?</p>
  <div class="pills">${[['hoje','Hoje'],['semana','Esta semana'],['mes','Este mês']].map(([k,t])=>`<button class="pill${per===k?' on':''}" data-per="${k}">${t}</button>`).join('')}</div>
  <label class="search">${ic('search')}<input id="hq" type="search" placeholder="Buscar paciente" aria-label="Buscar paciente" autocomplete="off"></label><div class="list" id="hqR" style="margin-top:10px"></div>
- ${installHint()}<div class="sec"><h2>Resumo</h2></div>
+ ${installHint()}${driveBanner()}<div class="sec"><h2>Resumo</h2></div>
  <div class="tiles">
   <div class="tile" style="background:var(--lav)"><div class="i">${ic('cal')}</div><div><b>${L.length}</b><br><span>Sessões no período</span></div></div>
   <div class="tile" style="background:var(--grn)"><div class="i">${ic('check')}</div><div><b>${real.length}</b><br><span>Realizadas</span></div></div>
@@ -251,7 +263,7 @@ function rHome(){
  $('#aS').onclick=()=>openS();$('#aP').onclick=()=>openPF();$('#aR').onclick=()=>go('fin');
  $('#aN').onclick=()=>{const t=S.ses.filter(s=>s.data<=TODAY()&&s.status!=='cancelada').sort((x,y)=>(y.data+y.hora).localeCompare(x.data+x.hora))[0];t?openS(t.id):openS()};
  const hE=$('#hE');if(hE)hE.onclick=()=>S.pac.length?openS():openPF();
- bindCards($('#hUp'));const ix=$('#iHx');if(ix)ix.onclick=()=>{hideHint=true;try{localStorage.setItem('consultorio-hint','1')}catch(e){}$('#iH').remove()};
+ bindCards($('#hUp'));const dr=$('#dRe');if(dr)dr.onclick=()=>gAuth(false);const ix=$('#iHx');if(ix)ix.onclick=()=>{hideHint=true;try{localStorage.setItem('consultorio-hint','1')}catch(e){}$('#iH').remove()};
  $('#hq').oninput=e=>{const q=e.target.value.trim().toLowerCase();$('#hqR').innerHTML=q?S.pac.filter(p=>p.nome.toLowerCase().includes(q)||(p.tel||'').includes(q)).slice(0,5).map(pCard).join('')||'<p class="mini">Nenhum paciente encontrado.</p>':'';$$('#hqR [data-p]').forEach(e=>e.onclick=()=>openPP(e.dataset.p))};
 }
 
@@ -404,11 +416,12 @@ function openCfg(){
   <button class="cta">Salvar</button></div></form>
  <div class="box f" style="margin-top:14px"><h3>Bloqueio com PIN</h3><p class="mini" style="margin:0">Pede um PIN de 4 dígitos ao abrir o app e depois de 5 minutos fora dele. Protege de olhares curiosos; não criptografa os dados.</p>
   ${S.cfg.pin?`<button class="cta alt" id="pinOff">Remover PIN</button>`:`<button class="cta" id="pinOn">Criar PIN</button>`}</div>
- <div class="box f" style="margin-top:14px"><h3>Backup</h3><p class="mini" style="margin:0">Seus dados ficam só neste aparelho e neste navegador. Faça backup toda semana — é ele que recupera tudo se você trocar de aparelho ou o navegador apagar os dados.<br><b>${S.bk?'Último backup: '+new Date(S.bk).toLocaleString('pt-BR'):'Nenhum backup feito ainda.'}</b></p>
+ ${driveBox()}
+ <div class="box f" style="margin-top:14px"><h3>Backup</h3><p class="mini" style="margin:0">${D.on?'Com o Google Drive ligado, seus dados já ficam salvos na nuvem. Um backup em arquivo de vez em quando é uma segurança extra.':'Seus dados ficam só neste aparelho e neste navegador. Faça backup toda semana — é ele que recupera tudo se você trocar de aparelho ou o navegador apagar os dados.'}<br><b>${S.bk?'Último backup: '+new Date(S.bk).toLocaleString('pt-BR'):'Nenhum backup feito ainda.'}</b></p>
   <button class="cta" id="bkD">Baixar backup</button><button class="cta alt" id="bkC">Copiar backup</button>
   <label>Restaurar a partir de um arquivo<input class="fld" type="file" id="bkI" accept=".json,application/json"></label></div>
  <div class="box f" style="margin-top:14px"><h3>Outros</h3><button class="cta alt" id="demo">Adicionar dados de exemplo</button><button class="cta alt del" id="wipe">Apagar todos os dados</button></div>`;
- $('#cB').onclick=()=>close('cfg');
+ $('#cB').onclick=()=>close('cfg');bindDrive();
  $('#cF').onsubmit=e=>{e.preventDefault();S.cfg.nome=$('#cN').value.trim();S.cfg.valor=+$('#cV').value||0;S.cfg.dur=+$('#cD').value||50;save();toast('Ajustes salvos');refresh()};
  const po=$('#pinOn'),pf=$('#pinOff');
  if(po)po.onclick=()=>pinScreen('set');
@@ -418,7 +431,7 @@ function openCfg(){
  $('#bkC').onclick=async()=>{try{await navigator.clipboard.writeText(bkJson());mark();toast('Backup copiado — cole num lugar seguro')}catch(e){toast('Não foi possível copiar')}};
  $('#bkI').onchange=e=>restore(e.target);
  $('#demo').onclick=demo;
- $('#wipe').onclick=async()=>{if(await ask('Todos os pacientes, sessões e anotações deste aparelho serão apagados. Faça um backup antes.','Apagar tudo')){S={cfg:Object.assign({},S.cfg),pac:[],ses:[],bk:S.bk};save();close('cfg');toast('Dados apagados');refresh()}};
+ $('#wipe').onclick=async()=>{if(await ask(`Todos os pacientes, sessões e anotações serão apagados${D.on?' deste aparelho e do seu Google Drive':' deste aparelho'}. Faça um backup antes.`,'Apagar tudo')){S={cfg:Object.assign({},S.cfg),pac:[],ses:[],bk:S.bk,del:S.del};save();close('cfg');toast('Dados apagados');refresh()}};
  open('cfg');
 }
 async function restore(inp){const f=inp.files[0];inp.value='';if(!f)return;
@@ -436,11 +449,12 @@ function demo(){
 
 function welcome(){
  $('#wB').innerHTML=`<svg class="ill" viewBox="0 0 280 230" aria-hidden="true"><ellipse cx="140" cy="214" rx="118" ry="10" fill="#14141a" opacity=".07"/><circle cx="196" cy="70" r="46" fill="var(--yel)"/><rect x="50" y="96" width="150" height="86" rx="34" fill="var(--lav)"/><rect x="38" y="120" width="42" height="74" rx="20" fill="var(--pink)"/><rect x="170" y="120" width="42" height="74" rx="20" fill="var(--pink)"/><rect x="74" y="146" width="104" height="46" rx="16" fill="#e8b0e3"/><path d="M68 196v14M184 196v14" stroke="#14141a" stroke-width="5" stroke-linecap="round"/><rect x="226" y="160" width="30" height="40" rx="8" fill="var(--mint)"/><path d="M241 160c0-26-16-38-24-42M241 160c0-22 10-34 20-38M241 158c-2-16-12-26-20-28" stroke="#3a9a6a" stroke-width="5" fill="none" stroke-linecap="round"/><rect x="18" y="30" width="96" height="46" rx="20" fill="#fff" stroke="#14141a" stroke-width="2"/><path d="M38 76l-6 14 18-14" fill="#fff" stroke="#14141a" stroke-width="2" stroke-linejoin="round"/><circle cx="48" cy="53" r="4.5" fill="#14141a"/><circle cx="66" cy="53" r="4.5" fill="#14141a"/><circle cx="84" cy="53" r="4.5" fill="#14141a"/></svg>
- <h1 style="text-align:center;margin-top:18px"><b>Seu consultório,</b><br>organizado com calma</h1><p class="sub" style="text-align:center">Agenda, pacientes, evolução das sessões e financeiro num só lugar — guardados só neste aparelho.</p>
- <form class="f" id="wF" style="margin-top:24px"><label>Como quer ser chamado(a)?<input class="fld" id="wN" placeholder="Ex.: Dra. Helena" required autocomplete="off"></label><button class="cta">Vamos começar</button></form>
+ <h1 style="text-align:center;margin-top:18px"><b>Seu consultório,</b><br>organizado com calma</h1><p class="sub" style="text-align:center">Agenda, pacientes, evolução das sessões e financeiro num só lugar${GCID?' — no celular e no computador, guardados no seu Google Drive.':' — guardados só neste aparelho.'}</p>
+ ${GCID?`<button class="cta" id="wG" style="margin-top:24px">${gIcon} Entrar com Google</button><p class="mini" style="text-align:center;margin:8px 0 0">Já usa o app em outro aparelho? Entre com a mesma conta e tudo aparece aqui.</p><div class="sec" style="justify-content:center;margin:22px 0 4px"><span class="mini">ou comece só neste aparelho</span></div>`:''}
+ <form class="f" id="wF" style="margin-top:${GCID?'8':'24'}px"><label>Como quer ser chamado(a)?<input class="fld" id="wN" placeholder="Ex.: Dra. Helena" required autocomplete="off"></label><button class="cta${GCID?' alt':''}">Vamos começar</button></form>
  <div style="display:flex;justify-content:center;gap:18px;margin-top:14px;flex-wrap:wrap"><button class="link" id="wD">Ver com dados de exemplo</button><label class="link" style="cursor:pointer">Restaurar backup<input type="file" id="wI" accept=".json,application/json" hidden></label></div>`;
  $('#wF').onsubmit=e=>{e.preventDefault();S.cfg.nome=$('#wN').value.trim();save();close('welcome');refresh()};
- $('#wD').onclick=demo;$('#wI').onchange=e=>restore(e.target);open('welcome')}
+ $('#wD').onclick=demo;$('#wI').onchange=e=>restore(e.target);const wg=$('#wG');if(wg)wg.onclick=()=>gAuth(false);open('welcome')}
 
 let pinBuf='',pinMode='',pinFirst='';
 function pinScreen(mode){pinMode=mode;pinBuf='';pinFirst='';drawPin();open('lock')}
@@ -450,7 +464,9 @@ function drawPin(){const t=pinMode==='unlock'?'Digite seu PIN':pinFirst?'Confirm
  <div class="pad">${[1,2,3,4,5,6,7,8,9,'',0,'⌫'].map(k=>k===''?'<span></span>':`<button data-k="${k}" aria-label="${k==='⌫'?'Apagar':k}">${k}</button>`).join('')}</div>
  ${pinMode==='unlock'?'<button class="link" id="pForgot" style="margin-top:20px">Esqueci o PIN</button>':'<button class="link" id="pCancel" style="margin-top:20px">Cancelar</button>'}`;
  $$('[data-k]',$('#lB')).forEach(b=>b.onclick=()=>key(b.dataset.k));
- const fg=$('#pForgot');if(fg)fg.onclick=async()=>{if(await ask('Sem o PIN, a única saída é apagar os dados deste aparelho e restaurar um backup.','Apagar e recomeçar','Esqueceu o PIN?')){S={cfg:{nome:'',valor:150,dur:50,pin:null},pac:[],ses:[],bk:null};save();close('lock');boot()}};
+ const fg=$('#pForgot');if(fg)fg.onclick=async()=>{if(await ask(D.on?'Os dados serão apagados só deste aparelho. Depois, entre de novo com a sua conta Google e eles voltam do Drive.':'Sem o PIN, a única saída é apagar os dados deste aparelho e restaurar um backup.','Apagar e recomeçar','Esqueceu o PIN?')){
+  // Apaga só a cópia local, sem registrar exclusões: o Drive continua intacto.
+  const hadDrive=D.on;S={cfg:{nome:'',valor:150,dur:50,pin:null},pac:[],ses:[],bk:null,del:{}};snapAll();persist();D=hadDrive?{on:false,email:D.email}:{};dSave();close('lock');boot()}};
  const cc=$('#pCancel');if(cc)cc.onclick=()=>close('lock')}
 function key(k){if(k==='⌫'){pinBuf=pinBuf.slice(0,-1);return drawPin()}if(pinBuf.length>=4)return;pinBuf+=k;drawPin();
  if(pinBuf.length<4)return;
@@ -462,11 +478,110 @@ function fail(m){pinBuf='';drawPin();$('#pD').classList.add('shake');if(m)toast(
 let locked=false,hidAt=0;
 document.addEventListener('visibilitychange',()=>{if(document.hidden)hidAt=Date.now();else if(S.cfg.pin&&!locked&&Date.now()-hidAt>5*60e3&&hidAt){locked=true;pinScreen('unlock')}});
 
+/* ===================== GOOGLE DRIVE =====================
+   Os dados ficam num arquivo "Consultorio - dados.json", dentro da pasta "Consultório (app)" do seu Drive.
+   O app só enxerga os arquivos que ele mesmo criou (permissão drive.file).
+   Para ligar: cole abaixo o ID do cliente OAuth criado no Google Cloud (passo a passo no LEIA-ME). */
+const GCID='';
+const DSCOPE='https://www.googleapis.com/auth/drive.file',DFILE='Consultorio - dados.json',DFOLDER='Consultório (app)',DK='consultorio-drive';
+const gIcon='<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="#4285F4" d="M22.6 12.3c0-.8-.1-1.5-.2-2.3H12v4.3h5.9a5 5 0 0 1-2.2 3.3v2.7h3.6c2.1-1.9 3.3-4.8 3.3-8z"/><path fill="#34A853" d="M12 23c3 0 5.5-1 7.3-2.7l-3.6-2.7c-1 .7-2.2 1-3.7 1-2.9 0-5.3-1.9-6.2-4.5H2.1v2.8A11 11 0 0 0 12 23z"/><path fill="#FBBC05" d="M5.8 14.1a6.6 6.6 0 0 1 0-4.2V7.1H2.1a11 11 0 0 0 0 9.8z"/><path fill="#EA4335" d="M12 5.4c1.6 0 3.1.6 4.2 1.7l3.2-3.2A11 11 0 0 0 2.1 7.1l3.7 2.8C6.7 7.3 9.1 5.4 12 5.4z"/></svg>';
+let D={};try{D=JSON.parse(localStorage.getItem(DK))||{}}catch(e){}
+const dSave=()=>{try{localStorage.setItem(DK,JSON.stringify(D))}catch(e){}};
+const redir=()=>location.origin+location.pathname.replace(/index\.html$/,'');
+const tokOk=()=>!!D.tok&&Date.now()<D.exp;
+let dState=D.on?(tokOk()?'ok':'reconnect'):'off';
+function gAuth(silent){
+ if(!GCID)return toast('Google Drive ainda não configurado');
+ if(!navigator.onLine)return toast('Sem internet no momento');
+ D.st=uid()+uid();D.on=true;if(silent)D.silentAt=Date.now();dSave();
+ const p=new URLSearchParams({client_id:GCID,redirect_uri:redir(),response_type:'token',scope:DSCOPE,state:D.st,include_granted_scopes:'true'});
+ if(D.email)p.set('login_hint',D.email);if(silent)p.set('prompt','none');
+ location.assign('https://accounts.google.com/o/oauth2/v2/auth?'+p)}
+function gReturn(){ // volta do login do Google: o token vem no endereço depois do "#"
+ if(!/[#&]state=/.test(location.hash))return;
+ const h=new URLSearchParams(location.hash.slice(1));history.replaceState(null,'',redir());
+ if(!D.st||h.get('state')!==D.st)return;delete D.st;
+ if(h.get('access_token')){D.tok=h.get('access_token');D.exp=Date.now()+((+h.get('expires_in')||3600)-60)*1000;D.err='';D.on=true;dState='sync'}
+ else{D.err=h.get('error')||'erro';dState='reconnect'}
+ dSave()}
+async function api(path,opt={}){
+ const r=await fetch('https://www.googleapis.com/'+path,Object.assign({},opt,{headers:Object.assign({Authorization:'Bearer '+D.tok},opt.headers||{})}));
+ if(r.status===401){D.tok='';dSave();throw new Error('auth')}
+ if(!r.ok)throw new Error('http '+r.status);return r}
+const jpost=(path,body)=>api(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}).then(r=>r.json());
+async function fileId(){
+ if(D.fid)return D.fid;
+ const q=encodeURIComponent(`name='${DFILE}' and trashed=false`);
+ const j=await (await api(`drive/v3/files?q=${q}&spaces=drive&fields=files(id)&orderBy=createdTime`)).json();
+ if(j.files&&j.files.length){D.fid=j.files[0].id;dSave();return D.fid}
+ const fo=await jpost('drive/v3/files?fields=id',{name:DFOLDER,mimeType:'application/vnd.google-apps.folder'});
+ const fi=await jpost('drive/v3/files?fields=id',{name:DFILE,parents:[fo.id],mimeType:'application/json'});
+ D.fid=fi.id;dSave();return D.fid}
+function merge(rem){ // junta o que está no Drive com o que está neste aparelho; vale sempre a mudança mais recente
+ const del=Object.assign({},S.del||{}),old=Date.now()-400*864e5;
+ Object.entries(rem.del||{}).forEach(([k,v])=>{if(!del[k]||v>del[k])del[k]=v});
+ Object.keys(del).forEach(k=>{if(del[k]<old)delete del[k]});
+ const mg=(loc,rm)=>{const m=new Map();(loc||[]).forEach(r=>m.set(r.id,r));
+  (rm||[]).forEach(r=>{const o=m.get(r.id);if(!o)m.set(r.id,r);else if((r.u||0)>(o.u||0)){Object.keys(o).forEach(k=>{if(!(k in r))delete o[k]});Object.assign(o,r)}});
+  return[...m.values()].filter(r=>!(del[r.id]&&del[r.id]>=(r.u||0)))};
+ S.pac=mg(S.pac,rem.pac);S.ses=mg(S.ses,rem.ses);S.del=del;
+ if(rem.cfg&&(rem.cfg.u||0)>(S.cfg.u||0))S.cfg=Object.assign({},S.cfg,rem.cfg,{pin:S.cfg.pin})}
+let syncing=false,again=false,qT=0;
+function setDS(s){dState=s;const e=$('#dsI');if(e)e.textContent=dsText();if(view==='home'&&!$('#ss').classList.contains('on'))rHomeBanner()}
+function dsText(){const em=D.email?` (${D.email})`:'';
+ return({off:'Desligado. Os dados ficam só neste aparelho.',sync:'Sincronizando…',offline:'Sem internet. As mudanças ficam guardadas aqui e vão para o Drive quando a conexão voltar.',
+  reconnect:'A conexão com o Google expirou. Toque em "Entrar de novo" para voltar a sincronizar.',erro:'Não foi possível sincronizar agora. O app tenta de novo sozinho.',
+  ok:D.last?`Sincronizado às ${new Date(D.last).toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'})}${em}.`:`Conectado${em}.`})[D.on?dState:'off']}
+async function sync(){
+ if(!D.on||!GCID)return;
+ if(!navigator.onLine)return setDS('offline');
+ if(!tokOk())return setDS('reconnect');
+ if(syncing){again=true;return}syncing=true;setDS('sync');
+ try{
+  let id=await fileId(),txt='';
+  try{txt=await (await api(`drive/v3/files/${id}?alt=media`)).text()}
+  catch(e){if(/http 404/.test(e.message)){D.fid='';id=await fileId()}else throw e}
+  let rem={};try{rem=txt?JSON.parse(txt):{}}catch(e){}
+  const before=JSON.stringify([S.pac,S.ses,S.cfg]);
+  merge(rem);snapAll();persist();const changed=before!==JSON.stringify([S.pac,S.ses,S.cfg]);
+  const out={app:'consultorio',versao:3,salvo:new Date().toISOString(),cfg:Object.assign({},S.cfg,{pin:null}),pac:S.pac,ses:S.ses,del:S.del};
+  await api(`upload/drive/v3/files/${id}?uploadType=media`,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify(out)});
+  if(!D.email){try{D.email=(await (await api('drive/v3/about?fields=user(emailAddress)')).json()).user.emailAddress}catch(e){}}
+  D.last=Date.now();dSave();
+  if(S.cfg.nome||S.pac.length)close('welcome');
+  dState='ok';if(changed)refresh();setDS('ok');
+ }catch(e){setDS(e.message==='auth'?'reconnect':navigator.onLine?'erro':'offline')}
+ finally{syncing=false;if(again){again=false;setTimeout(sync,300)}}}
+function queueSync(){if(!D.on)return;clearTimeout(qT);qT=setTimeout(sync,1200)}
+function driveBanner(){if(!D.on||dState!=='reconnect')return'';
+ return `<div class="box" id="dB" style="margin-top:18px;background:var(--mint);color:var(--pi);border:0"><h3>Sincronização pausada</h3><p style="margin:6px 0 12px;font-size:15px">Entre de novo com sua conta Google para o celular e o computador voltarem a mostrar os mesmos dados.</p><button class="pill" id="dRe" style="background:#fff;color:#14141a">${gIcon} Entrar de novo</button></div>`}
+function rHomeBanner(){const old=$('#dB'),html=driveBanner();if(!old&&!html)return;
+ if(old&&html)return;if(old)return old.remove();const iH=$('#iH');const t=document.createElement('div');t.innerHTML=html;
+ const anchor=iH||$('#hqR');anchor.after(t.firstElementChild);$('#dRe').onclick=()=>gAuth(false)}
+function driveBox(){
+ const body=!GCID?'<p class="mini" style="margin:0">Ainda não configurado. Depois que o ID do Google for colocado no app, aparece aqui o botão para conectar.</p>'
+  :!D.on?`<p class="mini" style="margin:0">Guarde os dados no seu Google Drive e use o app no celular e no computador com as mesmas informações. O app só acessa os arquivos que ele mesmo cria no seu Drive.</p><button class="cta" id="dOn">${gIcon} Conectar ao Google Drive</button>`
+  :`<p class="mini" style="margin:0" id="dsI">${esc(dsText())}</p>${tokOk()?'<button class="cta" id="dNow">Sincronizar agora</button>':`<button class="cta" id="dAg">${gIcon} Entrar de novo</button>`}<button class="cta alt" id="dOff">Desconectar deste aparelho</button>`;
+ return `<div class="box f" style="margin-top:14px"><h3>Google Drive</h3>${body}</div>`}
+function bindDrive(){
+ const on=$('#dOn'),now=$('#dNow'),ag=$('#dAg'),off=$('#dOff');
+ if(on)on.onclick=()=>gAuth(false);if(ag)ag.onclick=()=>gAuth(false);
+ if(now)now.onclick=()=>sync();
+ if(off)off.onclick=async()=>{if(await ask('Este aparelho para de sincronizar. Os dados continuam aqui e no seu Drive.','Desconectar')){
+  if(D.tok)fetch('https://oauth2.googleapis.com/revoke?token='+encodeURIComponent(D.tok),{method:'POST',mode:'no-cors'}).catch(()=>{});
+  D={};dSave();dState='off';openCfg();toast('Google Drive desconectado')}}}
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&D.on)sync()});
+addEventListener('online',()=>{if(D.on)sync()});
+setInterval(()=>{if(!document.hidden&&D.on&&tokOk())sync()},60e3);
+
 function go(v){view=v;$$('.view').forEach(e=>e.classList.toggle('on',e.id==='v-'+v));$$('nav.bar button').forEach(b=>b.classList.toggle('on',b.dataset.v===v));refresh();scrollTo(0,0)}
 $$('nav.bar button').forEach(b=>b.onclick=()=>go(b.dataset.v));
 function refresh(){({home:rHome,agenda:rAgenda,pac:rPac,fin:rFin})[view]();if($('#pp').classList.contains('on'))drawPP()}
-function boot(){refresh();if(!S.cfg.nome&&!S.pac.length)welcome();if(S.cfg.pin){locked=true;pinScreen('unlock')}}
-boot();
+function boot(){refresh();if(!S.cfg.nome&&!S.pac.length)welcome();if(S.cfg.pin){locked=true;pinScreen('unlock')}if(D.on)sync()}
+gReturn();
+// Se a conexão com o Google expirou (dura cerca de 1 hora), renova sozinho ao abrir o app, sem pedir senha.
+if(GCID&&D.on&&!tokOk()&&D.email&&navigator.onLine&&!(D.silentAt&&Date.now()-D.silentAt<10*60e3))gAuth(true);
+else boot();
 if(window.claude&&claude.use)claude.use('downloads').then(x=>{dl=x}).catch(()=>{});
 try{if(navigator.storage&&navigator.storage.persist)navigator.storage.persist()}catch(e){}
 if('serviceWorker' in navigator&&(location.protocol==='https:'||location.hostname==='localhost')){
