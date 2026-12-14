@@ -31,7 +31,7 @@ Para isso o Google exige um "ID do cliente", criado uma vez só, pelo computador
 5. Em **Público-alvo**, em *Usuários de teste*, adicione o seu próprio e-mail.
 6. Em **Clientes** → **Criar cliente** → tipo **Aplicativo da Web**. Nome: `Consultório`.
    - *Origens JavaScript autorizadas*: `https://esdraswhite.github.io`
-   - *URIs de redirecionamento autorizados*: `https://esdraswhite.github.io/consultorio/`
+   - *URIs de redirecionamento autorizados*: `https://esdraswhite.github.io/Consultorio/`
    - **Criar**.
 7. Copie o **ID do cliente** (termina em `.apps.googleusercontent.com`) e coloque no `index.html`, na linha `const GCID='';`
    (ou mande para o Claude colocar).
